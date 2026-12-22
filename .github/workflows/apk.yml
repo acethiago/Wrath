@@ -25,44 +25,57 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Instalar ferramentas Android
+      - name: Localizar Android SDK
         run: |
-          sdkmanager --licenses || true
-          sdkmanager "platform-tools" \
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+
+      - name: Localizar SDK Manager
+        run: |
+          SDKMANAGER=$(find /usr/local/lib/android/sdk/cmdline-tools \
+            -name sdkmanager -type f | sort | tail -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "SDK Manager não encontrado"
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER" >> $GITHUB_ENV
+
+      - name: Instalar componentes Android
+        run: |
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
             "platforms;android-33" \
             "build-tools;33.0.2"
 
       - name: Baixar Godot 4.2.2
         run: |
           wget -q https://github.com/godotengine/godot/releases/download/4.2.2-stable/Godot_v4.2.2-stable_linux.x86_64.zip
+
           unzip -q Godot_v4.2.2-stable_linux.x86_64.zip
+
           chmod +x Godot_v4.2.2-stable_linux.x86_64
+
           mv Godot_v4.2.2-stable_linux.x86_64 godot
 
-      - name: Instalar Export Templates
+      - name: Instalar templates Godot
         run: |
           wget -q https://github.com/godotengine/godot/releases/download/4.2.2-stable/Godot_v4.2.2-stable_export_templates.tpz
+
           mkdir -p "$HOME/.local/share/godot/export_templates/4.2.2.stable"
-          unzip -q Godot_v4.2.2-stable_export_templates.tpz -d /tmp/godot-templates
-          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.2.2.stable/"
 
-      - name: Configurar Java e Android no Godot
-        run: |
-          mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
-          [gd_resource type="EditorSettings" format=3]
+          unzip -q Godot_v4.2.2-stable_export_templates.tpz -d /tmp/templates
 
-          [resource]
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          EOF
+          cp -a /tmp/templates/templates/. \
+            "$HOME/.local/share/godot/export_templates/4.2.2.stable/"
 
       - name: Criar chave de assinatura
         run: |
           mkdir -p "$HOME/.android"
+
           keytool -genkeypair \
             -keystore "$HOME/.android/debug.keystore" \
             -storepass android \
@@ -73,42 +86,19 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Configurar assinatura no preset
+      - name: Configurar Godot
         run: |
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
+          mkdir -p "$HOME/.config/godot"
 
-          p = Path("export_presets.cfg")
-          if not p.exists():
-              raise SystemExit("ERRO: export_presets.cfg não encontrado")
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
 
-          content = p.read_text()
-          sections = re.split(r'(?=^\[)', content, flags=re.M)
-          found = False
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
 
-          for i, section in enumerate(sections):
-              if re.search(r'^\[preset\.\d+\]$', section.splitlines()[0].strip() if section.strip() else ""):
-                  if re.search(r'^name="Android"$', section, re.M):
-                      number = re.search(r'preset\.(\d+)', section).group(1)
-                      option_name = f"[preset.{number}.options]"
-                      for j, options in enumerate(sections):
-                          if options.startswith(option_name + "\n") or options.strip() == option_name:
-                              sections[j] = options.rstrip() + """
-          keystore/debug="/home/runner/.android/debug.keystore"
-          keystore/debug_user="androiddebugkey"
-          keystore/debug_password="android"
-          """ + "\n"
-                              found = True
-                              break
-
-          if not found:
-              raise SystemExit("ERRO: preset Android ou seção de opções não encontrado")
-
-          p.write_text("".join(sections))
-          PY
-
-      - name: Verificar projeto
+      - name: Verificar arquivos
         run: |
           test -f project.godot
           test -f main.tscn
@@ -116,11 +106,12 @@ jobs:
 
       - name: Importar projeto
         run: |
-          mkdir -p build
           ./godot --headless --editor --path . --import
 
       - name: Compilar APK
         run: |
+          mkdir -p build
+
           ./godot --headless \
             --path . \
             --export-debug "Android" \
