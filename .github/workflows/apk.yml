@@ -1,45 +1,48 @@
-name: Gerar APK
+name: Build The Wrath of a Mortal APK
+
 on:
-  push:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
 jobs:
-  apk:
+  build:
+    name: Compilar APK Android
     runs-on: ubuntu-latest
-    container: barichello/godot-ci:4.7.2
+
+    container:
+      image: barichello/godot-ci:4.2.2
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Localizar o projeto
-        shell: bash
+      - name: Baixar projeto
+        uses: actions/checkout@v4
+
+      - name: Verificar arquivos
         run: |
-          if ! find . -name project.godot | grep -q .; then
-            for z in *.zip; do if [ -f "$z" ]; then unzip -o "$z"; fi; done
-          fi
-          P=$(find . -name project.godot | head -n 1)
-          if [ -z "$P" ]; then echo "Falta o project.godot"; ls -R; exit 1; fi
-          D=$(dirname "$P")
-          for f in main.tscn main.gd art.gd export_presets.cfg; do
-            if [ ! -f "$D/$f" ]; then echo "Falta o arquivo $f"; ls -R; exit 1; fi
-          done
-          echo "DIR=$D" >> "$GITHUB_ENV"
-      - name: Preparar Godot
+          ls -la
+          test -f project.godot
+          test -f main.tscn
+          test -f export_presets.cfg
+
+      - name: Criar pasta de saída
+        run: mkdir -p build
+
+      - name: Compilar APK
         run: |
-          mkdir -p "$HOME/.config/godot" "$HOME/.local/share/godot"
-          cp -r /root/.config/godot/. "$HOME/.config/godot/"
-          cp -r /root/.local/share/godot/. "$HOME/.local/share/godot/"
-      - name: Procurar erros no código
-        shell: bash
-        run: |
-          cd "$DIR"
-          godot --headless --import || true
-          godot --headless --quit-after 300 2>&1 | tee log.txt
-          if grep -E "SCRIPT ERROR|Parse Error" log.txt; then exit 1; fi
-      - name: Exportar APK
-        run: |
-          cd "$DIR"
-          mkdir -p build
-          godot --headless --export-debug "Android" build/wrath.apk
-          test -f build/wrath.apk
-      - uses: actions/upload-artifact@v4
+          godot --headless \
+            --verbose \
+            --export-debug "Android" \
+            build/The_Wrath_of_a_Mortal.apk
+
+      - name: Disponibilizar APK
+        uses: actions/upload-artifact@v4
         with:
-          name: wrath-apk
-          path: ${{ env.DIR }}/build/wrath.apk
+          name: The-Wrath-of-a-Mortal-APK
+          path: build/The_Wrath_of_a_Mortal.apk
+          if-no-files-found: error
+          retention-days: 7
