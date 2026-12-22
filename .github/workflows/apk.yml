@@ -1,0 +1,30 @@
+name: Gerar APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    container: barichello/godot-ci:4.7.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar Godot
+        run: |
+          mkdir -p "$HOME/.config/godot" "$HOME/.local/share/godot"
+          cp -r /root/.config/godot/. "$HOME/.config/godot/"
+          cp -r /root/.local/share/godot/. "$HOME/.local/share/godot/"
+      - name: Procurar erros no código
+        shell: bash
+        run: |
+          godot --headless --import || true
+          godot --headless --quit-after 300 2>&1 | tee log.txt
+          if grep -E "SCRIPT ERROR|Parse Error" log.txt; then exit 1; fi
+      - name: Exportar APK
+        run: |
+          mkdir -p build
+          godot --headless --export-debug "Android" build/wrath.apk
+          test -f build/wrath.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wrath-apk
+          path: build/wrath.apk
